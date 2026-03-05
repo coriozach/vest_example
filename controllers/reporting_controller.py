@@ -11,8 +11,9 @@ def create_reporting_blueprint(deps):
         if not date_s:
             return jsonify({'error': 'date required'}), 400
         report_date = __import__('datetime').datetime.strptime(date_s, '%Y-%m-%d').date()
+        cumulative = request.args.get('cumulative', '1') not in ('0', 'false', 'False')
         position_repo = deps['position_repo']
-        out = position_repo.aggregate_positions(report_date, account=account)
+        out = position_repo.aggregate_positions(report_date, account=account, cumulative=cumulative)
         return jsonify({'positions': out})
 
     @bp.route('/compliance/concentration')
@@ -45,8 +46,10 @@ def create_reporting_blueprint(deps):
         report_date = __import__('datetime').datetime.strptime(date_s, '%Y-%m-%d').date()
         position_repo = deps['position_repo']
         bank_repo = deps['bankposition_repo']
-        trades = position_repo.aggregate_trade_qty(report_date)
-        poses = bank_repo.get_positions_by_date(report_date)
+        cumulative = request.args.get('cumulative', '1') not in ('0', 'false', 'False')
+        trades = position_repo.aggregate_trade_qty(report_date, cumulative=cumulative)
+        # for bank positions we always want the latest snapshot <= date
+        poses = bank_repo.get_positions_by_date(report_date, latest=True)
         pos_map = {(p.account, p.symbol): p.quantity for p in poses}
         discrepancies = []
         for acct, sym, qty in trades:

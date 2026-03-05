@@ -39,11 +39,27 @@ def test_ingest_and_endpoints(app):
         js = rv.get_json()
         assert js.get('detected_format') == 'positions_yaml'
 
-    # get positions for ACC001 on 2025-01-15
+    # get positions for ACC001 on 2025-01-15 (exact snapshot)
     rv = client.get('/positions?account=ACC001&date=2025-01-15')
     assert rv.status_code == 200
     js = rv.get_json()
     assert any(p['symbol'] == 'AAPL' for p in js['positions'])
+
+    # ingest an additional early trade out of order and make sure cumulative works
+    extra_csv = io.BytesIO(
+        b"AccountID,Ticker,Quantity,Price,TradeDate,TradeType\n"
+        b"ACC001,AAPL,5,150,2025-01-14,BUY\n"
+    )
+    rv = client.post('/ingest', data={'file': (extra_csv, 'early.csv')})
+    assert rv.status_code == 200
+    # now query positions through 2025-01-15 cumulatively; the extra trade should be included
+    rv = client.get('/positions?account=ACC001&date=2025-01-15&cumulative=1')
+    assert rv.status_code == 200
+    js = rv.get_json()
+    # find the AAPL row and confirm quantity >= 5 (original plus extra)
+    found = [p for p in js['positions'] if p['symbol'] == 'AAPL']
+    assert found
+    assert found[0]['quantity'] >= 5
 
     # compliance
     rv = client.get('/compliance/concentration?date=2025-01-15')
@@ -56,3 +72,15 @@ def test_ingest_and_endpoints(app):
     assert rv.status_code == 200
     js = rv.get_json()
     assert 'discrepancies' in js
+
+    # now ingest an earlier bank snapshot after the original; the reconciliation
+    # on 2025-01-15 should still pick up the later file (latest <= date)
+    early_yaml = io.BytesIO(b"report_date: 2025-01-14\npositions:\n  - account_id: ACC001\n    ticker: AAPL\n    shares: 20\n    market_value: 3000\n")
+    rv = client.post('/ingest', data={'file': (early_yaml, 'early_positions.yaml')})
+    assert rv.status_code == 200
+    rv = client.get('/reconciliation?date=2025-01-15')
+    assert rv.status_code == 200
+    js2 = rv.get_json()
+    # because the new snapshot is earlier than 15th, it should not change the
+    # discrepancy list (we still compare against 15th snapshot)
+    assert js2 == js

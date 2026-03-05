@@ -10,8 +10,14 @@ Overview
 Endpoints
 - POST /ingest — multipart upload form field `file`; server auto-detects format and ingests.
 - GET /positions?account=ACC001&date=YYYY-MM-DD — aggregated trade-derived positions for date (required `date`).
+  By default the service returns a *cumulative* balance (all trades up through the
+  given date) so that ingesting older files later doesn’t break the running
+  position.  Pass `cumulative=0` to get only trades exactly on the date.
 - GET /compliance/concentration?date=YYYY-MM-DD — returns any concentration breaches for that date.
 - GET /reconciliation?date=YYYY-MM-DD — compares aggregated trades to bank positions for that date.
+  The reconciliation endpoint now always looks up the *latest* bank snapshot on or
+  before the requested date, again making the service tolerant of out‑of‑order
+  ingestion of position files.
 
 Architecture / DI
 - A minimal DI container is created in `bootstrap.create_container()` and registered via `bootstrap.setup_app(app)`.

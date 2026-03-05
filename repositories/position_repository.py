@@ -6,7 +6,7 @@ class PositionRepository:
         self._session_factory = session_factory
         self._Position = PositionModel
 
-    def aggregate_positions(self, report_date, account=None):
+    def aggregate_positions(self, report_date, account=None, cumulative=False):
         """Return aggregated positions for a given trade/report date.
 
         Returns list of dicts: {'account','symbol','quantity','market_value'}
@@ -18,7 +18,11 @@ class PositionRepository:
                 self._Position.symbol,
                 func.sum(self._Position.quantity).label('quantity'),
                 func.sum(self._Position.quantity * self._Position.price).label('market_value'),
-            ).filter(self._Position.trade_date == report_date)
+            )
+            if cumulative:
+                q = q.filter(self._Position.trade_date <= report_date)
+            else:
+                q = q.filter(self._Position.trade_date == report_date)
             if account:
                 q = q.filter(self._Position.account == account)
             q = q.group_by(self._Position.account, self._Position.symbol)
@@ -30,15 +34,20 @@ class PositionRepository:
         finally:
             session.close()
 
-    def aggregate_trade_qty(self, report_date):
+    def aggregate_trade_qty(self, report_date, cumulative=False):
         """Return list of tuples (account, symbol, qty) aggregated by trade_date."""
         session = self._session_factory()
         try:
-            rows = session.query(
+            q = session.query(
                 self._Position.account,
                 self._Position.symbol,
                 func.sum(self._Position.quantity).label('qty'),
-            ).filter(self._Position.trade_date == report_date).group_by(self._Position.account, self._Position.symbol).all()
+            )
+            if cumulative:
+                q = q.filter(self._Position.trade_date <= report_date)
+            else:
+                q = q.filter(self._Position.trade_date == report_date)
+            rows = q.group_by(self._Position.account, self._Position.symbol).all()
             return rows
         finally:
             session.close()
